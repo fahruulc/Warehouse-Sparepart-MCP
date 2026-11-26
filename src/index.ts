@@ -1,9 +1,21 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { SERVER_NAME, SERVER_VERSION, WAREHOUSE_SETTINGS } from "./config/constants.js";
 import { validateEnv, inspectConfig, type Env } from "./config/env.js";
+import { InventoryService } from "./domain/services/inventory-service.js";
+import { OpnameService } from "./domain/services/opname-service.js";
+import { TransactionService } from "./domain/services/transaction-service.js";
+import { GoogleAuth } from "./infrastructure/auth/google-auth.js";
+import { createMutationLock } from "./infrastructure/coordination/mutation-lock.js";
+import { WarehouseMutexDO } from "./infrastructure/coordination/warehouse-mutex-do.js";
+import { GoogleSheetsClient } from "./infrastructure/sheets/sheets-client.js";
+import { GoogleSheetsRepository } from "./infrastructure/sheets/sheets-repository.js";
 import { authenticateRequest } from "./mcp/middleware/auth-middleware.js";
 import { getCorsHeaders, handleCorsPreflight } from "./mcp/middleware/cors.js";
 import { createMcpServer } from "./mcp/server.js";
+import type { ToolRegistrationContext } from "./mcp/tools/index.js";
+
+// Export the Durable Object class for Cloudflare Workers runtime discovery
+export { WarehouseMutexDO };
 
 export default {
   async fetch(request: Request, rawEnv: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -18,10 +30,10 @@ export default {
 
     try {
       const env = validateEnv(rawEnv);
+      const configInspection = inspectConfig(env);
 
       // 2. Health check endpoint (GET /health or GET /)
       if (url.pathname === "/health" || url.pathname === "/") {
-        const configInspection = inspectConfig(env);
         return Response.json(
           {
             status: "healthy",
@@ -33,6 +45,7 @@ export default {
             configuration: {
               sheetsConfigured: configInspection.isSheetsConfigured,
               authProtected: configInspection.isAuthProtected,
+              durableObjectBound: configInspection.isDurableObjectBound,
             },
           },
           {
@@ -50,15 +63,49 @@ export default {
         // Enforce Bearer authentication if configured
         const auth = authenticateRequest(request, env);
         if (!auth.authenticated && auth.errorResponse) {
-          // Attach CORS headers to error response
           for (const [key, value] of Object.entries(corsHeaders)) {
             auth.errorResponse.headers.set(key, value);
           }
           return auth.errorResponse;
         }
 
-        // Initialize a stateless MCP server and transport for this request
-        const server = createMcpServer(env);
+        let context: ToolRegistrationContext | undefined = undefined;
+
+        // Initialize Google Sheets and domain services if secrets are configured
+        if (configInspection.isSheetsConfigured) {
+          const clientEmail = (env.GOOGLE_CLIENT_EMAIL || env.GOOGLE_SERVICE_ACCOUNT_EMAIL)!;
+          const privateKey = env.GOOGLE_PRIVATE_KEY!;
+          const spreadsheetId = (env.GOOGLE_SHEET_ID || env.GOOGLE_SHEETS_SPREADSHEET_ID)!;
+
+          const googleAuth = new GoogleAuth({
+            clientEmail,
+            privateKey,
+          });
+
+          const sheetsClient = new GoogleSheetsClient({
+            spreadsheetId,
+            auth: googleAuth,
+          });
+
+          const repository = new GoogleSheetsRepository(sheetsClient);
+          const inventoryService = new InventoryService(repository);
+          const transactionService = new TransactionService(repository, inventoryService);
+          const opnameService = new OpnameService(repository, inventoryService);
+
+          // Use Durable Object mutation lock across Worker instances
+          const mutationLock = createMutationLock(env);
+
+          context = {
+            inventoryService,
+            transactionService,
+            opnameService,
+            repository,
+            mutationLock,
+          };
+        }
+
+        // Initialize stateless MCP server and transport
+        const server = createMcpServer(env, context);
         const transport = new WebStandardStreamableHTTPServerTransport({
           enableJsonResponse: true,
         });
@@ -66,7 +113,6 @@ export default {
         await server.connect(transport);
         const mcpResponse = await transport.handleRequest(request);
 
-        // Append CORS headers to MCP response
         for (const [key, value] of Object.entries(corsHeaders)) {
           mcpResponse.headers.set(key, value);
         }

@@ -2,11 +2,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SERVER_NAME, SERVER_VERSION, WAREHOUSE_SETTINGS } from "../config/constants.js";
 import type { Env } from "../config/env.js";
+import { registerAllWarehouseTools, type ToolRegistrationContext } from "./tools/index.js";
 
 /**
  * Factory function to create a configured McpServer instance
  */
-export function createMcpServer(_env: Env): McpServer {
+export function createMcpServer(_env: Env, context?: ToolRegistrationContext): McpServer {
   const server = new McpServer({
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -43,6 +44,11 @@ export function createMcpServer(_env: Env): McpServer {
       };
     }
   );
+
+  // Register all 9 operational warehouse tools if context is provided
+  if (context) {
+    registerAllWarehouseTools(server, context);
+  }
 
   return server;
 }

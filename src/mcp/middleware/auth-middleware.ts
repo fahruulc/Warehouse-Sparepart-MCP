@@ -15,7 +15,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 export function authenticateRequest(request: Request, env: Env): { authenticated: boolean; errorResponse?: Response } {
-  const expectedToken = env.MCP_AUTH_TOKEN;
+  const expectedToken = env.MCP_API_TOKEN || env.MCP_AUTH_TOKEN;
 
   // If no auth token is configured in environment, allow access (open/development mode)
   if (!expectedToken || expectedToken.trim().length === 0) {

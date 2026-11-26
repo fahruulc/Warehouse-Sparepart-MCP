@@ -92,3 +92,73 @@ export interface StockBalance {
   defaultLocationId: string;
   lastTransactionAt: string | null;
 }
+
+export interface LocationBalance {
+  locationId: string;
+  currentStock: number;
+  totalReceived: number;
+  totalIssued: number;
+}
+
+export interface AuthoritativeStockBalance {
+  sku: string;
+  itemName: string;
+  categoryId: string;
+  unit: string;
+  minStock: number;
+  currentStock: number;
+  totalReceived: number;
+  totalIssued: number;
+  stockStatus: StockHealthStatus;
+  defaultLocationId: string;
+  locations: LocationBalance[];
+  lastTransactionAt: string | null;
+}
+
+export interface TransactionResult {
+  transactionId: string;
+  sku: string;
+  transactionType: TransactionType;
+  quantity: number;
+  locationId: string;
+  previousStock: number;
+  currentStock: number;
+  unit: string;
+  timestamp: string;
+  idempotentReplay?: boolean;
+}
+
+export interface OpnameResult {
+  opnameId: string;
+  sku: string;
+  locationId: string;
+  systemQuantity: number;
+  countedQuantity: number;
+  variance: number;
+  status: StockOpnameStatus;
+  timestamp: string;
+}
+
+export interface AdjustmentResult {
+  opnameId: string;
+  transactionId: string | null;
+  sku: string;
+  locationId: string;
+  adjustmentType: "ADJUST_IN" | "ADJUST_OUT" | "NONE";
+  quantity: number;
+  previousStock: number;
+  currentStock: number;
+  unit: string;
+  status: "ADJUSTED";
+  timestamp: string;
+}
+
+export interface WarehouseSummary {
+  warehouseCode: string;
+  totalActiveSkus: number;
+  totalUnitsOnHand: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  recentMovementsCount: number;
+  calculatedAt: string;
+}
